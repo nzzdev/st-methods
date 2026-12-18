@@ -27,6 +27,7 @@ Dass Rauchen Lungenkrebs auslösen kann, ist heutzutage jedem bewusst. Aber wie 
 | Krebsart | $c$ |
 | Lebenszeitrisiko der Bevölkerung | $L_{s,c}$ |
 | Ausgangsrisiko bei Nie-Rauchen und körperlicher Aktivität | $U_{s,c}$ |
+| Korrekturfaktoren für Rauchen und Bewegung | $K_{\mathrm{Rauchen},s,c}$, $K_{\mathrm{Bewegung},s,c}$ |
 | Bevölkerungsanteil einer Expositionsgruppe | $p$ |
 | Relatives Risiko einer Gruppe | $R$ |
 | Relatives Risiko pro Schrittweite | $R_{\mathrm{Schritt}}$ |
@@ -36,27 +37,31 @@ Dass Rauchen Lungenkrebs auslösen kann, ist heutzutage jedem bewusst. Aber wie 
 | Wert der persönlichen Antwort | $x_f$ |
 | Durchschnittswert für das jeweilige Geschlecht | $\bar{x}_{f,s}$ |
 
-## Berechnungen
+## Schritt 1: Berechnen des Ausgangsrisikos
 
-Das Schweizer Lebenszeitrisiko umfasst Menschen mit unterschiedlichem Rauchverhalten und unterschiedlicher körperlicher Aktivität. Für jede Krebsart und jedes Geschlecht wird daraus das Ausgangsrisiko einer Person geschätzt, die nie geraucht hat und körperlich aktiv ist. Dazu werden zwei Korrekturfaktoren berechnet.
+Das Schweizer Lebenszeitrisiko umfasst Menschen mit unterschiedlichem Rauchverhalten und unterschiedlicher körperlicher Aktivität. Für jede Krebsart und jedes Geschlecht wird daraus das Ausgangsrisiko einer Person geschätzt, die nie geraucht hat und körperlich aktiv ist. Für jede Kombination aus Krebsart und Geschlecht berechnen wir je einen Korrekturfaktor für Rauchen und für körperliche Inaktivität. Die Bevölkerungsanteile richten sich nach dem Geschlecht, die relativen Risiken nach der Krebsart.
 
 Beim **Rauchen** gehen drei Gruppen ein. Jede Gruppe erhält ein Gewicht entsprechend ihrem Bevölkerungsanteil. In der Formel steht $p$ für diesen Anteil und $R$ für das relative Risiko der jeweiligen Gruppe. Wer nie geraucht hat, gehört zur Referenzgruppe mit einem relativen Risiko von 1.
 
 ```math
-K_{\mathrm{Rauchen}} = p_{\mathrm{nie}} + p_{\mathrm{ehemals}} \, R_{\mathrm{ehemals}} + p_{\mathrm{aktuell}} \, R_{\mathrm{aktuell}}
+K_{\mathrm{Rauchen},s,c} = p_{\mathrm{nie}} + p_{\mathrm{ehemals}} \, R_{\mathrm{ehemals}} + p_{\mathrm{aktuell}} \, R_{\mathrm{aktuell}}
 ```
 
 Bei der **körperlichen Aktivität** gibt es zwei Gruppen. Körperlich Aktive bilden die Referenzgruppe. Für körperlich Inaktive geht das relative Risiko der Inaktivität ein.
 
 ```math
-K_{\mathrm{Bewegung}} = (1 - p_{\mathrm{inaktiv}}) + p_{\mathrm{inaktiv}} \, R_{\mathrm{inaktiv}}
+K_{\mathrm{Bewegung},s,c} = (1 - p_{\mathrm{inaktiv}}) + p_{\mathrm{inaktiv}} \, R_{\mathrm{inaktiv}}
 ```
 
 Für das Ausgangsrisiko teilen wir das durchschnittliche Lebenszeitrisiko durch beide Korrekturfaktoren. Die Bevölkerungsanteile gehen als Zahlen zwischen 0 und 1 ein, beispielsweise 0,2 für 20 Prozent.
 
 ```math
-U_{s,c} = \frac{L_{s,c}}{K_{\mathrm{Rauchen}} \cdot K_{\mathrm{Bewegung}}}
+U_{s,c} = \frac{L_{s,c}}{K_{\mathrm{Rauchen},s,c} \cdot K_{\mathrm{Bewegung},s,c}}
 ```
+
+## Schritt 2: Berechnen des persönlichen Risikos
+
+Jeder Risikofaktor, dem ein Mensch ausgesetzt ist, erhöhrt das persönliche Krebsrisiko über das Ausgangsrisiko hinaus. Schützende Faktoren (wie das Essen von Gemüse) reduzieren das persönliche Risiko. Jeder Risikofaktor hat einen Multiplikator, der angibt, wie stark der Faktor das Krebsrisiko beeinflusst. Ein Multiplikator von 1 verändert das Risiko nicht, ein Faktor über 1 erhöht es, ein Faktor unter 1 senkt es.
 
 Beim Rauchen und bei der Bewegung bestimmt die gewählte Antwort direkt den Risikomultiplikator. Wer nie geraucht hat und körperlich aktiv ist, erhält für beide Faktoren einen Multiplikator von 1.
 
@@ -67,11 +72,15 @@ Bei BMI und Ernährung steht jede Antwortkategorie für **einen festen Zahlenwer
 | Verarbeitetes Fleisch · «1–5 Portionen pro Woche» | 150 Gramm pro Woche (drei Portionen à 50 Gramm oder rund 21 Gramm am Tag) |
 | BMI · «Übergewicht (BMI 25–30)» | BMI von 28 |
 
-Entscheidend ist dann, wie weit dieser Wert vom Durchschnitt für das jeweilige Geschlecht entfernt liegt. Dazu teilen wir die Differenz durch die Schrittweite, für die das relative Risiko angegeben ist, etwa 50 Gramm verarbeitetes Fleisch pro Tag oder 5 BMI-Einheiten. Das relative Risiko pro Schritt wird mit der so berechneten Anzahl Schritte potenziert. Beim Durchschnitt ist die Differenz null und der Multiplikator beträgt 1.
+In den verwendeten Studien ist der Multiplikator für jeden Faktor mit einer bestimmten **Schrittweite** angegeben. Beim BMI beträgt sie 5 BMI-Einheiten, bei verarbeitetem Fleisch 50 Gramm pro Tag. Der Rechner vergleicht den Wert aus der Antwort mit dem Durchschnitt für das jeweilige Geschlecht. Dazu drückt er den Abstand zum Durchschnitt in solchen Schritten aus.
+
+Angenommen, der durchschnittliche BMI beträgt 26 und die gewählte Antwort entspricht einem BMI von 28. Der Abstand beträgt 2 BMI-Einheiten. Bei einer Schrittweite von 5 entspricht das 0,4 Schritten. Der Rechner potenziert deshalb den Multiplikator pro Schritt mit 0,4. Bei einem BMI von 24 läge der Wert 0,4 Schritte unter dem Durchschnitt, der Exponent wäre also −0,4.
 
 ```math
 R_{f,s,c} = R_{\mathrm{Schritt}}^{(x_f - \bar{x}_{f,s}) / r_f}
 ```
+
+Für Brustkrebs beträgt das relative Risiko $R$ pro 5 BMI-Einheiten 1,12. Bei einem BMI von 28 ergibt sich ein also Multiplikator von 1,0464. Das geschätzte Risiko ist damit 4,64 Prozent höher als bei einem BMI von 26. Bei einem BMI von 24 ergibt sich ein Multiplikator von 0,9557. Das geschätzte Risiko ist damit 4,43 Prozent tiefer als bei einem BMI von 26. Der Vergleich gilt jeweils bei sonst gleichen Angaben.
 
 ### Geschätztes Lebenszeitrisiko
 
@@ -87,6 +96,6 @@ E_{s,c} = U_{s,c} \cdot \prod_f R_{f,s,c}
 
 **Individuelles Grundrisiko.** Für Menschen desselben Geschlechts beginnt die Berechnung bei einer gegebenen Krebsart mit demselben Ausgangsrisiko. Das ignoriert, dass jeder Mensch z. B. aufgrund genetischer Faktoren ein anderes Grundrisiko für Krebs mitbringen kann. Diese unterschiedlichen Grundrisiken führen auch zu individuell unterschiedlichen Anstiegen im absoluten Risiko bei Risikoverhalten.
 
-**Zusammenspiel der Faktoren.** Die Berechnung setzt voraus, dass sich die relativen Risiken miteinander multiplizieren lassen. Zudem treten manche Verhaltensweisen häufig gemeinsam auf. Wer wenig Früchte isst, hat wohl eine höhere Wahrscheinlichkeit, auch wenig Gemüse zu essen. Wer sich wenig bewegt, ist mit höherer Wahrscheinlichkeit übergewichtig. Die Effekte sind also in der Realität weniger streng voneinander getrennt, als die Berechnung annimmt.
+**Zusammenspiel der Faktoren.** Die Berechnung setzt voraus, dass sich die relativen Risiken miteinander multiplizieren lassen. Dazu müssen sie voneinander unabhängig sein. Das trifft in der Realität nicht zuverlässig zu. Gewisse Verhaltensweisen treten häufig gemeinsam auf. Wer wenig Früchte isst, hat wohl eine höhere Wahrscheinlichkeit, auch wenig Gemüse zu essen. Wer sich wenig bewegt, ist mit höherer Wahrscheinlichkeit übergewichtig. Die Effekte sind also in der Realität weniger streng voneinander getrennt, als die Berechnung annimmt.
 
 **Zeithorizont.** Das Ergebnis ist eine Modellschätzung des Lebenszeitrisikos für die jeweilige Krebsart. Das aktuelle Alter geht nicht in die Berechnung ein. Das verbleibende Risiko ab dem heutigen Alter lässt sich daraus nicht ablesen.
