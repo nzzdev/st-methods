@@ -20,51 +20,43 @@ Dass Rauchen Lungenkrebs auslösen kann, ist heutzutage jedem bewusst. Aber wie 
 
 ## Definitionen
 
-$$
-\begin{array}{ll}
-\textbf{Bezeichnung} & \textbf{Symbol} \\ \hline
-\text{Risikofaktor} & f \\
-\text{Geschlecht} & s \\
-\text{Krebsart} & c \\
-\text{Lebenszeitrisiko der Bevölkerung} & L_{s,c} \\
-\text{Ausgangsrisiko bei Nie-Rauchen und körperlicher Aktivität} & U_{s,c} \\
-\text{Bevölkerungsanteil einer Expositionsgruppe} & p \\
-\text{Relatives Risiko einer Gruppe} & R \\
-\text{Relatives Risiko pro Schrittweite} & R_{\mathrm{Schritt}} \\
-\text{Multiplikator für die persönliche Angabe} & R_{f,s,c} \\
-\text{Geschätztes Lebenszeitrisiko für das Profil} & E_{s,c} \\
-\text{Schrittweite der Exposition} & r_f \\
-\text{Wert der persönlichen Antwort} & x_f \\
-\text{Durchschnittswert für das jeweilige Geschlecht} & \bar{x}_{f,s}
-\end{array}
-$$
+| Bezeichnung | Symbol |
+| --- | --- |
+| Risikofaktor | $f$ |
+| Geschlecht | $s$ |
+| Krebsart | $c$ |
+| Lebenszeitrisiko der Bevölkerung | $L_{s,c}$ |
+| Ausgangsrisiko bei Nie-Rauchen und körperlicher Aktivität | $U_{s,c}$ |
+| Bevölkerungsanteil einer Expositionsgruppe | $p$ |
+| Relatives Risiko einer Gruppe | $R$ |
+| Relatives Risiko pro Schrittweite | $R_{\mathrm{Schritt}}$ |
+| Multiplikator für die persönliche Angabe | $R_{f,s,c}$ |
+| Geschätztes Lebenszeitrisiko für das Profil | $E_{s,c}$ |
+| Schrittweite der Exposition | $r_f$ |
+| Wert der persönlichen Antwort | $x_f$ |
+| Durchschnittswert für das jeweilige Geschlecht | $\bar{x}_{f,s}$ |
 
 ## Berechnungen
 
 Das Schweizer Lebenszeitrisiko umfasst Menschen mit unterschiedlichem Rauchverhalten und unterschiedlicher körperlicher Aktivität. Für jede Krebsart und jedes Geschlecht wird daraus das Ausgangsrisiko einer Person geschätzt, die nie geraucht hat und körperlich aktiv ist. Dazu werden zwei Korrekturfaktoren berechnet.
 
-Beim **Rauchen** gehen drei Gruppen ein. Jede Gruppe erhält ein Gewicht entsprechend ihrem Bevölkerungsanteil. In der Formel steht *p* für diesen Anteil und *R* für das relative Risiko der jeweiligen Gruppe. Wer nie geraucht hat, gehört zur Referenzgruppe mit einem relativen Risiko von 1. 
+Beim **Rauchen** gehen drei Gruppen ein. Jede Gruppe erhält ein Gewicht entsprechend ihrem Bevölkerungsanteil. In der Formel steht $p$ für diesen Anteil und $R$ für das relative Risiko der jeweiligen Gruppe. Wer nie geraucht hat, gehört zur Referenzgruppe mit einem relativen Risiko von 1.
 
-$$
-K_{\mathrm{Rauchen}}
-= p_{\mathrm{nie}}
-+ p_{\mathrm{ehemals}} R_{\mathrm{ehemals}}
-+ p_{\mathrm{aktuell}} R_{\mathrm{aktuell}}
-$$
+```math
+K_{\mathrm{Rauchen}} = p_{\mathrm{nie}} + p_{\mathrm{ehemals}} \, R_{\mathrm{ehemals}} + p_{\mathrm{aktuell}} \, R_{\mathrm{aktuell}}
+```
 
 Bei der **körperlichen Aktivität** gibt es zwei Gruppen. Körperlich Aktive bilden die Referenzgruppe. Für körperlich Inaktive geht das relative Risiko der Inaktivität ein.
 
-$$
-K_{\mathrm{Bewegung}}
-= (1-p_{\mathrm{inaktiv}})
-+ p_{\mathrm{inaktiv}} R_{\mathrm{inaktiv}}
-$$
+```math
+K_{\mathrm{Bewegung}} = (1 - p_{\mathrm{inaktiv}}) + p_{\mathrm{inaktiv}} \, R_{\mathrm{inaktiv}}
+```
 
 Für das Ausgangsrisiko teilen wir das durchschnittliche Lebenszeitrisiko durch beide Korrekturfaktoren. Die Bevölkerungsanteile gehen als Zahlen zwischen 0 und 1 ein, beispielsweise 0,2 für 20 Prozent.
 
-$$
+```math
 U_{s,c} = \frac{L_{s,c}}{K_{\mathrm{Rauchen}} \cdot K_{\mathrm{Bewegung}}}
-$$
+```
 
 Beim Rauchen und bei der Bewegung bestimmt die gewählte Antwort direkt den Risikomultiplikator. Wer nie geraucht hat und körperlich aktiv ist, erhält für beide Faktoren einen Multiplikator von 1.
 
@@ -77,17 +69,17 @@ Bei BMI und Ernährung steht jede Antwortkategorie für **einen festen Zahlenwer
 
 Entscheidend ist dann, wie weit dieser Wert vom Durchschnitt für das jeweilige Geschlecht entfernt liegt. Dazu teilen wir die Differenz durch die Schrittweite, für die das relative Risiko angegeben ist, etwa 50 Gramm verarbeitetes Fleisch pro Tag oder 5 BMI-Einheiten. Das relative Risiko pro Schritt wird mit der so berechneten Anzahl Schritte potenziert. Beim Durchschnitt ist die Differenz null und der Multiplikator beträgt 1.
 
-$$
-R_{f,s,c} = R_{\mathrm{Schritt}}^{(x_f-\bar{x}_{f,s})/r_f}
-$$
+```math
+R_{f,s,c} = R_{\mathrm{Schritt}}^{(x_f - \bar{x}_{f,s}) / r_f}
+```
 
 ### Geschätztes Lebenszeitrisiko
 
 Das geschätzte absolute Lebenszeitrisiko für eine Krebsart ergibt sich, indem man das Ausgangsrisiko mit den Multiplikatoren aller berücksichtigten Antworten multipliziert.
 
-$$
+```math
 E_{s,c} = U_{s,c} \cdot \prod_f R_{f,s,c}
-$$
+```
 
 ## Einschränkungen
 
