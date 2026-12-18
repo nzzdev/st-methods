@@ -61,7 +61,7 @@ U_{s,c} = \frac{L_{s,c}}{K_{\mathrm{Rauchen},s,c} \cdot K_{\mathrm{Bewegung},s,c
 
 ## Schritt 2: Berechnen des persönlichen Risikos
 
-Jeder Risikofaktor, dem ein Mensch ausgesetzt ist, erhöhrt das persönliche Krebsrisiko über das Ausgangsrisiko hinaus. Schützende Faktoren (wie das Essen von Gemüse) reduzieren das persönliche Risiko. Jeder Risikofaktor hat einen Multiplikator, der angibt, wie stark der Faktor das Krebsrisiko beeinflusst. Ein Multiplikator von 1 verändert das Risiko nicht, ein Faktor über 1 erhöht es, ein Faktor unter 1 senkt es.
+Jeder Risikofaktor, dem ein Mensch ausgesetzt ist, erhöht das persönliche Krebsrisiko über das Ausgangsrisiko hinaus. Schützende Faktoren (wie das Essen von Gemüse) reduzieren das persönliche Risiko. Jeder Risikofaktor hat einen Multiplikator, der angibt, wie stark der Faktor das Krebsrisiko beeinflusst. Ein Multiplikator von 1 verändert das Risiko nicht, ein Faktor über 1 erhöht es, ein Faktor unter 1 senkt es.
 
 Beim Rauchen und bei der Bewegung bestimmt die gewählte Antwort direkt den Risikomultiplikator. Wer nie geraucht hat und körperlich aktiv ist, erhält für beide Faktoren einen Multiplikator von 1.
 
