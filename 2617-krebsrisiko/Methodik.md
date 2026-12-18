@@ -80,7 +80,7 @@ Angenommen, der durchschnittliche BMI beträgt 26 und die gewählte Antwort ents
 R_{f,s,c} = R_{\mathrm{Schritt}}^{(x_f - \bar{x}_{f,s}) / r_f}
 ```
 
-Für Brustkrebs beträgt das relative Risiko $R$ pro 5 BMI-Einheiten 1,12. Bei einem BMI von 28 ergibt sich ein also Multiplikator von 1,0464. Das geschätzte Risiko ist damit 4,64 Prozent höher als bei einem BMI von 26. Bei einem BMI von 24 ergibt sich ein Multiplikator von 0,9557. Das geschätzte Risiko ist damit 4,43 Prozent tiefer als bei einem BMI von 26. Der Vergleich gilt jeweils bei sonst gleichen Angaben.
+Für Brustkrebs beträgt das relative Risiko $R$ pro 5 BMI-Einheiten 1,12. Bei einem BMI von 28 ergibt sich also ein Multiplikator von 1,0464. Das geschätzte Risiko ist damit 4,64 Prozent höher als bei einem BMI von 26. Bei einem BMI von 24 ergibt sich ein Multiplikator von 0,9557. Das geschätzte Risiko ist damit 4,43 Prozent tiefer als bei einem BMI von 26. Der Vergleich gilt jeweils bei sonst gleichen Angaben.
 
 ### Geschätztes Lebenszeitrisiko
 
