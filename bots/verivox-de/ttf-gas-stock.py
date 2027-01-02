@@ -1,11 +1,8 @@
 import json
 import pandas as pd
 import os
-from user_agent import generate_user_agent
-import yfinance as yf
 import numpy as np
-from datetime import datetime, timedelta
-from datawrapper import Datawrapper
+from dateutil.easter import easter
 
 
 # This file is written only after successful data checks. It contains
@@ -77,21 +74,52 @@ def load_rolling_ttf_cache(path):
         return pd.DataFrame(columns=['Kosten'], index=pd.DatetimeIndex([], name='Datum'))
 
 
-def validate_price_coverage(df, year, now):
-    """Fail before chart updates if current-year source data are incomplete."""
-    last_day = min(now.normalize() - pd.Timedelta(days=1), pd.Timestamp(year, 12, 31))
-    expected_days = len(pd.bdate_range(pd.Timestamp(year, 1, 1), last_day))
-    minimum_values = max(1, int(expected_days * 0.6))
-    values = df.loc[(df.index.year == year) & df['Kosten'].notna(), 'Kosten']
+def ttf_trading_days(year):
+    """ICE Endex energy derivatives. Early settlements are trading days.
+    https://www.ice.com/publicdocs/ICE_Endex_Trading_Schedule.pdf
+    """
+    sunday = pd.Timestamp(easter(year))
+    closed = [pd.Timestamp(year, 1, 1), sunday - pd.Timedelta(days=2),
+              sunday + pd.Timedelta(days=1), pd.Timestamp(year, 12, 25)]
+    weekdays = pd.bdate_range(f'{year}-01-01', f'{year}-12-31', name='Datum')
+    return weekdays[~weekdays.isin(closed)]
+
+
+def chart_calendar(today, latest=None):
+    """Wait for the first completed session or an early first-day ICE price."""
+    days = ttf_trading_days(today.year)
+    if days[0] < today or days[0] == today == latest:
+        return days
+    return ttf_trading_days(today.year - 1)
+
+
+def minimum_observations(days, today):
+    return max(1, int((days < today).sum() * 0.6))
+
+
+def has_rolling_history(df, days, needed):
+    # Even on the first trading day the dashboard trend needs two prices.
+    return len(df) >= 2 and df.index.isin(days).sum() >= needed
+
+
+def validate_price_coverage(df, days, today):
+    """Check actual prices on the chart calendar before interpolation."""
+    year = days[0].year
+    minimum_values = minimum_observations(days, today)
+    values = df['Kosten'].reindex(days).dropna()
     actual = len(values)
     print(f'TTF {year}: {actual} genuine observations, minimum required: '
-          f'{minimum_values} ({expected_days} weekdays through {last_day:%Y-%m-%d})')
+          f'{minimum_values} ({(days < today).sum()} completed trading days)')
     if actual < minimum_values:
         raise RuntimeError(
             f'Incomplete TTF data for {year}: {actual} genuine observations, '
             f'at least {minimum_values} required. Charts will not be updated.'
         )
-    if values.empty or (now.normalize() - values.index.max()).days > 7:
+    if len(df) < 2:
+        raise RuntimeError('TTF dashboard needs at least two rolling prices.')
+    if actual < 0.9 * (df.index.year == year).sum() or values.index.max() != df.index.max():
+        raise RuntimeError('TTF chart calendar lost observations or the latest price.')
+    if (today - values.index.max()).days > 7:
         raise RuntimeError('TTF series is stale (>7 calendar days). Charts not updated.')
     if len(values) > 1:
         largest_gap = values.index.to_series().diff().dt.days.max()
@@ -102,13 +130,34 @@ def validate_price_coverage(df, year, now):
             )
 
 
+def prepare_comparison(df, historical, today):
+    days = chart_calendar(today, df.index.max())
+    validate_price_coverage(df, days, today)
+
+    # The historical TSV compares the nth trading day of each year.
+    # As in the TSV generator, extend only the reference series if needed.
+    reference = historical.sort_values('Datum')[['2022', 'Vorkrisenniveau²']]
+    reference = reference.reset_index(drop=True).reindex(range(len(days)), method='ffill')
+    reference.index = days
+    prices = df['Kosten'].reindex(days).interpolate(method='linear', limit_area='inside')
+    reference.insert(0, str(days[0].year), prices)
+    return reference
+
+
 if __name__ == '__main__':
     try:
+        from user_agent import generate_user_agent
+        import yfinance as yf
+        from datawrapper import Datawrapper
 
         # set working directory, change if necessary
         os.chdir(os.path.dirname(__file__))
         from helpers import *
-        from market_ids import *
+        import market_ids
+
+        today = pd.Timestamp.today().normalize()
+        days = chart_calendar(today)
+        needed = minimum_observations(days, today)
 
         # Datawrapper API key
         dw_key = os.environ['DATAWRAPPER_API']
@@ -134,15 +183,11 @@ if __name__ == '__main__':
             ('5y', {'period': '5y'}),
             ('explicit 2025+', {
                 'start': '2025-01-01',
-                'end': (datetime.today() + timedelta(days=1)).strftime('%Y-%m-%d')
+                'end': (today + pd.Timedelta(days=1)).strftime('%Y-%m-%d')
             }),
             ('2y', {'period': '2y'}),
         ]
         yahoo_frames = []
-        needed = int(len(pd.bdate_range(
-            f'{datetime.today().year}-01-01',
-            datetime.today() - timedelta(days=1)
-        )) * 0.6)
 
         for label, kwargs in yahoo_attempts:
             try:
@@ -151,10 +196,11 @@ if __name__ == '__main__':
                     threads=False, timeout=20, **kwargs
                 )
                 attempt = normalize_yahoo_download(raw, label)
+                # Never count an unfinished Yahoo close towards coverage.
+                attempt = attempt.loc[attempt.index < today]
                 if not attempt.empty:
                     yahoo_frames.append(attempt)
-                # Stop only after this year's history is plausibly complete.
-                if len(attempt.loc[attempt.index.year == datetime.today().year]) >= needed:
+                if has_rolling_history(attempt, days, needed):
                     break
             except Exception as exc:
                 print(f"WARNING: Yahoo {label} failed: {type(exc).__name__}: {exc}")
@@ -168,14 +214,15 @@ if __name__ == '__main__':
         # Only a previous *complete* rolling series can replace missing
         # historical Yahoo prices. ICE bars for a single futures contract
         # must NEVER be treated as rolling front-month prices all year.
-        if len(df.loc[df.index.year == datetime.today().year]) < needed:
+        if not has_rolling_history(df, days, needed):
             print('WARNING: Yahoo history incomplete; checking last good TTF cache')
             cached = load_rolling_ttf_cache(TTF_CACHE)
+            cached = cached.loc[cached.index < today]
             if not cached.empty:
                 df = pd.concat([cached, df]).sort_index()
                 df = df[~df.index.duplicated(keep='last')]
                 print(f"Yahoo + cache: {len(df)} prices; "
-                      f"current-year: {len(df.loc[df.index.year == datetime.today().year])}")
+                      f"chart year: {df.index.isin(days).sum()}")
 
         if df.empty:
             raise RuntimeError('No Yahoo or cached TTF data. Charts not updated.')
@@ -196,12 +243,6 @@ if __name__ == '__main__':
         df['Kosten'] = df['Kosten'].round(2).astype(float)
         """
 
-        # Do not publish an unfinished intraday Yahoo closing price.
-        today = datetime.today().strftime('%Y-%m-%d')
-        if today == df.index[-1].strftime('%Y-%m-%d'):
-            print('Dropping unfinished current-day Yahoo value')
-            df = df.iloc[:-1].copy()
-
         # ------------------------------------------------------------------
         # Get latest data from ICE.
         #
@@ -210,22 +251,18 @@ if __name__ == '__main__':
         # and allow the rest of the script to continue.
         # ------------------------------------------------------------------
 
-        url = (
-            'https://www.ice.com/marketdata/api/productguide/charting/'
-            'data/historical?marketId='
-            + market_id
-            + '&historicalSpan=2'
-        )
-
         print("")
         print("========== ICE DEBUG ==========")
-        print(f"ICE market ID: {market_id}")
-        print(f"ICE URL: {url}")
-
         bars = None
-        full_data = None
-
         try:
+            # Missing monthly IDs must not disable the rolling Yahoo series.
+            market_id = market_ids.market_id
+            url = (
+                'https://www.ice.com/marketdata/api/productguide/charting/'
+                f'data/historical?marketId={market_id}&historicalSpan=2'
+            )
+            print(f"ICE market ID: {market_id}")
+            print(f"ICE URL: {url}")
             resp = download_data(url, headers=fheaders)
 
             status_code = getattr(resp, 'status_code', 'unknown')
@@ -353,6 +390,13 @@ if __name__ == '__main__':
                     f"{df_ice['Kosten'].iloc[-1]}"
                 )
 
+                ice_date = df_ice.index[-1]
+                ice_price = df_ice['Kosten'].iloc[-1]
+                if (pd.isna(ice_date) or ice_date > today
+                        or ice_date not in ttf_trading_days(ice_date.year)
+                        or not np.isfinite(ice_price) or ice_price <= 0):
+                    raise ValueError('Invalid ICE trading date or price')
+
                 # merge with main DataFrame, avoiding duplicates
                 df = pd.concat([df, df_ice], axis=0)
                 df = df[~df.index.duplicated(keep='last')]
@@ -383,62 +427,8 @@ if __name__ == '__main__':
             index_col=None
         )
 
-        yesterday_year = datetime.now() - timedelta(days=1)
-        year = yesterday_year.year
-
-        dfold['Datum'] = pd.to_datetime(dfold['Datum'])
-
-        dfnew = dfold.merge(
-            df,
-            on='Datum',
-            how='left'
-        )
-
-        dfnew = dfnew[
-            [
-                'Datum',
-                'Kosten',
-                '2024',
-                '2023',
-                '2022',
-                'Vorkrisenniveau²'
-            ]
-        ]
-
-        dfnew = dfnew.rename(
-            columns={'Kosten': f'{year}'}
-        )
-
-        dfnew.set_index('Datum', inplace=True)
-
-        # Check genuine rolling prices before interpolating or publishing.
-        dfnew[f'{year}'] = pd.to_numeric(
-            dfnew[f'{year}'].replace(r'^\s*$', np.nan, regex=True),
-            errors='coerce'
-        )
-        validate_price_coverage(
-            df,
-            year,
-            pd.Timestamp.today()
-        )
-        # Verify the genuine prices also match the calendar of the chart.
-        merged_count = dfnew[f'{year}'].notna().sum()
-        if merged_count < int(0.9 * len(df.loc[df.index.year == year])):
-            raise RuntimeError(
-                f'Date merge lost TTF observations: {merged_count} matched. '
-                'Charts will not be updated.'
-            )
-
-        # Fill only internal gaps (weekends and market holidays).
-        # Never extrapolate backwards from a single price or beyond the
-        # last genuine observation: that can generate an artificial flat line.
-        dfnew[f'{year}'] = dfnew[f'{year}'].interpolate(
-            method='linear',
-            limit_area='inside'
-        )
-
-        dfnew = dfnew.drop('2023', axis=1)
-        dfnew = dfnew.drop('2024', axis=1)
+        dfnew = prepare_comparison(df, dfold, today)
+        year = dfnew.index[0].year
 
         df['Kosten'] = df['Kosten'].round(0).astype(int)
 
@@ -517,10 +507,7 @@ if __name__ == '__main__':
             './data/ttf-gas-stock-dash.csv'
         )
 
-        # generate additional dashboard time series starting 2025-01-01
-        # (2025 + 2026)
-        # Use df (Yahoo + last ICE point). This already contains
-        # 2025/2026 trading days.
+        # Generate dashboard history from 2025 onwards (Yahoo + last ICE point).
         df_dash_full = df.copy()
 
         # ensure clean index and column name for dashboard
@@ -826,7 +813,7 @@ if __name__ == '__main__':
         # run Q function
         # This Q chart displays the full multi-year rolling history.
         # Do not replace it with a 2025+ cached fragment.
-        years_covered = (pd.Timestamp.today().normalize() - df.index.min()).days
+        years_covered = (today - df.index.min()).days
         if years_covered >= 4 * 365:
             update_chart(
                 id='4decc4d9f742ceb683fd78fa5937acfd',

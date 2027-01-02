@@ -38,3 +38,5 @@ bots/crawl-rewe-de/rewe-wrapper.sh
 bots/crawl-rewe-de/WORKFLOW IN DER USER LIBRARY
 bots/crawl-rewe-de/_README_FOR_LOCAL_RUN.txt
 bots/crawl-rewe-de/data-schweiz/
+bots/verivox-de/ENERGIE.md
+/bots/verivox-de/tests
