@@ -547,6 +547,11 @@ def build_import_mix_q_outputs(df_raw: pd.DataFrame) -> tuple[pd.DataFrame, str]
     for col in IMPORT_MIX_Q_COLUMNS:
         q_df[col] = q_df[col].map(lambda v: f'{float(v):.2f}')
 
+    # Q renders this chart as step-after: append the next month with empty cells
+    # so the latest data month is drawn with its full horizontal step width.
+    next_month_str = str(latest_period + 1)
+    q_df.loc[next_month_str, IMPORT_MIX_Q_COLUMNS] = ''
+
     month_de = MONTH_NAMES_DE[latest_period.month]
     notes = f'¹ Darunter Biomasse und Geothermie.<br>\nStand: {month_de} {latest_period.year}'
     return q_df[IMPORT_MIX_Q_COLUMNS], notes
