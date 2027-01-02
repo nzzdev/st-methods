@@ -399,10 +399,15 @@ if __name__ == '__main__':
         # Rename column for Datawrapper
         df_dw = dfnew.rename(columns={'Vorkrisenniveau²': 'Vorkrisen-Niveau²'}).reset_index()
 
-        # update Datawrapper chart
-        dw.add_data(chart_id=dw_id, data=df_dw)
-        dw.update_chart(chart_id=dw_id, title=title)
-        dw.update_metadata(chart_id=dw_id, metadata={'annotate': {'notes': f'{notes_chart}'}})
-        dw.publish_chart(chart_id=dw_id, display=False)
+        # update Datawrapper chart (including year-dependent line style & annotations)
+        sync_datawrapper_year_chart(
+            dw=dw,
+            chart_id=dw_id,
+            data=df_dw,
+            title=title,
+            notes=notes_chart,
+            year=year,
+            series_color='#374e8e',
+        )
     except Exception:
         raise

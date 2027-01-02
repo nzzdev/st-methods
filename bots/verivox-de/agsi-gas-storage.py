@@ -1,18 +1,20 @@
+import logging
+import math
+import os
+from datetime import date, datetime, timedelta
+from time import sleep
+
+import pandas as pd
 import requests
 from requests.adapters import HTTPAdapter, Retry
-import logging
-import json
-import os
-from datetime import datetime, date, timedelta
-from time import sleep
-import pandas as pd
-import math
-
 
 
 # AGSI can legitimately report fill levels slightly above 100 percent.
 # Values above this threshold are treated as data errors and ignored entirely.
 MAX_PLAUSIBLE_FILL_PERCENT = 110.0
+API_URL = 'https://agsi.gie.eu/api'
+API_FROM = '2022-05-01'
+PAGE_SIZE = 300
 
 
 def drop_implausible_storage_rows(df, fill_column):
@@ -40,100 +42,70 @@ def drop_implausible_storage_rows(df, fill_column):
     return filtered
 
 
-def update_chart(id, title="", subtitle="", notes="", data=pd.DataFrame(), options=""):  # Q helper function
-    # read qConfig file
-    json_file = open('./q.config.json')
-    qConfig = json.load(json_file)
-    # update chart properties
-    for item in qConfig.get('items'):
-        for environment in item.get('environments'):
-            if environment.get('id') == id:
-                if title != '':
-                    item.get('item').update({'title': title})
-                if subtitle != '':
-                    item.get('item').update({'subtitle': subtitle})
-                if notes != '':
-                    item.get('item').update({'notes': notes})
-                if data.size > 0:
-                    # reset_index() and T (for transpose) are used to bring column names into the first row
-                    transformed_data = data.astype(str).reset_index(
-                        drop=False).T.reset_index().T.apply(list, axis=1).to_list()
-                    if 'table' in item.get('item').get('data'):
-                        item.get('item').get('data').update(
-                            {'table': transformed_data})
-                    else:
-                        item.get('item').update({'data': transformed_data})
-                print('Successfully updated item with id', id,
-                      'on', environment.get('name'), 'environment')
-                if options != '':
-                    item.get('item').update({'options': options})
-
-    # write qConfig file
-    with open('./q.config.json', 'w', encoding='utf-8') as json_file:
-        json.dump(qConfig, json_file, ensure_ascii=False,
-                  indent=1, default=str)
-    json_file.close()
-
-
-if __name__ == '__main__':
-
-    # set working directory, change if necessary
-    os.chdir(os.path.dirname(os.path.abspath(__file__)))
-    from helpers import *
-
-    headers = {
-        'sec-fetch-mode': 'cors',
-        'accept-language': 'en-GB,en-US;q=0.9,en;q=0.8',
-        'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_12_6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/77.0.3865.120 Safari/537.36',
-        'referer': 'https://agsi.gie.eu/historical/DE',
-        'authority': 'agsi.gie.eu',
-        'sec-fetch-site': 'same-origin',
-        'Cache-Control': 'no-cache',
-        'Pragma': 'no-cache'
-    }
-
-    # create dates
-    today = date.today()
-    todaystr = today.strftime('%Y-%m-%d')
-
-
-    # we fetch enough history for the trend chart; the main chart will later be filtered to the latest reported year
-    api_from = '2022-05-01'
-
-    # calculate number of pages needed (AGSI uses page=1 as first page; max size is 300)
-    start = datetime.strptime(api_from, "%Y-%m-%d")
-    end = datetime.strptime(todaystr, "%Y-%m-%d")
-    pages = int(math.ceil((end - start + timedelta(days=1)) / timedelta(days=300)))
-    pages = max(pages, 1)
-
-    # retry if error
-    logging.basicConfig(level=logging.INFO)
-    s = requests.Session()
-    retries = Retry(total=10, backoff_factor=1,
-                    status_forcelist=[502, 503, 504])
-    s.mount('https://', HTTPAdapter(max_retries=retries))
+def fetch_agsi_records(session, headers, api_from: str, to_date: str, sleep_seconds: float = 1.0):
+    """Fetch all AGSI gas-storage pages for DE, honoring last_page from the API."""
+    start = datetime.strptime(api_from, '%Y-%m-%d')
+    end = datetime.strptime(to_date, '%Y-%m-%d')
+    expected_pages = max(1, int(math.ceil((end - start + timedelta(days=1)) / timedelta(days=PAGE_SIZE))))
 
     records = []
-    for n in range(1, pages + 1):
-        params = dict(country='DE', page=n, size=300, to=todaystr)
-        params['from'] = api_from
-        response = s.get('https://agsi.gie.eu/api', headers=headers,
-                         params=params, timeout=(10, 90))
+    page = 1
+    total_pages = expected_pages
+    while page <= total_pages:
+        params = {
+            'country': 'DE',
+            'from': api_from,
+            'to': to_date,
+            'page': page,
+            'size': PAGE_SIZE,
+        }
+        response = session.get(API_URL, headers=headers, params=params, timeout=(10, 30))
         response.raise_for_status()
-        batch = response.json()['data']
+        payload = response.json()
+        batch = payload.get('data')
         if not isinstance(batch, list):
-            raise ValueError(f'AGSI Seite {n} enthält keine Datenliste.')
+            raise ValueError(f'AGSI Seite {page} enthält keine Datenliste.')
+
+        if page == 1 and payload.get('last_page'):
+            api_last_page = int(payload['last_page'])
+            if api_last_page > 0:
+                total_pages = api_last_page
+
         for level in batch:
             records.append((level['gasDayStart'], level['full'], level.get('trend')))
-        if n < pages:
-            sleep(1)
 
+        if page < total_pages and sleep_seconds > 0:
+            sleep(sleep_seconds)
+        page += 1
+
+    return records
+
+
+def build_reference_calendar(dfold_raw: pd.DataFrame, year: int) -> pd.DataFrame:
+    """Project 2017-2021 reference storage curves onto all calendar days of year (incl. leap years)."""
+    dfold = dfold_raw.copy()
+    md = pd.to_datetime(dfold['Datum']).dt.strftime('%m-%d')
+    dfold['Datum'] = pd.to_datetime(f'{int(year)}-' + md, errors='coerce')
+    dfold = dfold.dropna(subset=['Datum']).drop_duplicates('Datum').set_index('Datum')
+    for col in dfold.columns:
+        dfold[col] = pd.to_numeric(dfold[col], errors='coerce')
+
+    days = pd.date_range(f'{int(year)}-01-01', f'{int(year)}-12-31', name='Datum')
+    dfold = dfold.reindex(days)
+    # Fill leap day (02-29) smoothly by time interpolation so Q never receives "nan".
+    dfold = dfold.interpolate(method='time', limit_direction='both').round(2)
+    return dfold.reset_index()
+
+
+def prepare_storage_outputs(records, dfold_raw: pd.DataFrame, today: date, api_from: str = API_FROM):
+    """Validate AGSI records and build chart DataFrames, dashboard DataFrame, titles, and notes."""
+    todaystr = today.strftime('%Y-%m-%d')
     dfall = pd.DataFrame(records, columns=['Datum', 'Stand', 'Trend'])
     dfall['Datum'] = pd.to_datetime(dfall['Datum'], errors='coerce').dt.normalize()
     dfall = dfall.loc[dfall['Datum'].between(api_from, todaystr)].copy()
     dfall = drop_implausible_storage_rows(dfall, 'Stand')
     dfall['Trend'] = pd.to_numeric(dfall['Trend'], errors='coerce')
-    dfall = dfall.sort_values('Datum', kind='stable').drop_duplicates('Datum')
+    dfall = dfall.sort_values('Datum', kind='stable').drop_duplicates('Datum', keep='last')
     if dfall.empty:
         raise RuntimeError('AGSI liefert keine gültigen Füllstände. Keine Ausgabe geändert.')
 
@@ -151,34 +123,29 @@ if __name__ == '__main__':
     dfnew = annual[['Datum', 'Stand']].rename(columns={'Stand': f'{year}²'})
     dftrend = dfall[['Datum', 'Trend']].set_index('Datum')
 
-    # Vergleichskurve auf das Jahr des jüngsten Messwerts legen.
-    dfold = pd.read_csv('./data/gas-storage-2017-2021.tsv', sep='\t')
-    md = pd.to_datetime(dfold['Datum']).dt.strftime('%m-%d')
-    dfold['Datum'] = pd.to_datetime(str(year) + '-' + md, errors='coerce')
-    dfold = dfold.dropna(subset=['Datum']).drop_duplicates('Datum').set_index('Datum')
-    days = pd.date_range(f'{year}-01-01', f'{year}-12-31', name='Datum')
-    dfold = dfold.reindex(days).reset_index()
+    dfold = build_reference_calendar(dfold_raw, year)
 
     # gas-dashboard.py verwendet das Jahr des gestrigen Kalendertags.
     dashboard_year = (today - timedelta(days=1)).year
     dashboard = annual.rename(columns={'Stand': f'{dashboard_year}²'})
 
-    # get latest date for chart notes
     timecode = dfnew['Datum'].iloc[-1]
-    timecodestr = timecode.strftime('%-d. %-m. %Y')
-    notes_chart = '¹ Maximum/Minimum der Vorkrisen-Füllstände 2017-2021. ² Die Prozent-Angabe bezieht sich auf die gesicherte Kapazität, unter optimalen Bedingungen kann diese die Marke von 100 Prozent überschreiten.<br>Stand: ' + timecodestr
+    timecodestr = timecode.strftime('%-d.\u2009%-m.\u2009%Y')
+    notes_chart = (
+        '¹ Maximum/Minimum der Vorkrisen-Füllstände 2017-2021. '
+        '² Die Prozent-Angabe bezieht sich auf die gesicherte Kapazität, '
+        'unter optimalen Bedingungen kann diese die Marke von 100 Prozent überschreiten.'
+        '<br>Stand: ' + timecodestr
+    )
     notes_chart_trend = 'Stand: ' + timecodestr
 
-    # merge dataframes
     df = dfold.merge(dfnew, on='Datum', how='left')
     df.rename(columns={'Min': ''}, inplace=True)
-    df[f'{year}²'] = df[f'{year}²'].astype(object).fillna('')
+    col_year = f'{year}²'
+    df[col_year] = df[col_year].astype(object).where(df[col_year].notna(), '')
     df.set_index('Datum', inplace=True)
 
-    # df.index = df.index.strftime('%Y-%m-%d') # convert datetime to string
-
-    # create dynamic chart title for trend chart
-    current = dftrend['Trend'].iloc[-1] * 10
+    current = float(dftrend['Trend'].iloc[-1]) * 10
     if current <= -0.2:
         chart_title = 'Gasspeicher leeren sich'
     elif current >= 0.2:
@@ -186,25 +153,73 @@ if __name__ == '__main__':
     else:
         chart_title = 'Gasspeicher füllen sich kaum noch'
 
-    # add row with current date for step-after chart
+    # add row with next date for step-after chart
     dftrend.loc[timecode + timedelta(days=1), 'Trend'] = float('nan')
 
-    # banker's rounding
-    title_perc = dfnew[f'{year}²'].iloc[-1].round(
-        1).astype(str).replace('.', ',')
+    title_perc = f"{round(float(dfnew[f'{year}²'].iloc[-1]), 1):.1f}".replace('.', ',')
     title = f'Gasspeicher zu {title_perc} Prozent gefüllt'
 
-    # export as tsv
+    return {
+        'year': year,
+        'df': df,
+        'dftrend': dftrend,
+        'dashboard': dashboard,
+        'title': title,
+        'chart_title': chart_title,
+        'notes_chart': notes_chart,
+        'notes_chart_trend': notes_chart_trend,
+    }
+
+
+if __name__ == '__main__':
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    from helpers import update_chart
+
+    headers = {
+        'sec-fetch-mode': 'cors',
+        'accept-language': 'en-GB,en-US;q=0.9,en;q=0.8',
+        'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_12_6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/77.0.3865.120 Safari/537.36',
+        'referer': 'https://agsi.gie.eu/historical/DE',
+        'authority': 'agsi.gie.eu',
+        'sec-fetch-site': 'same-origin',
+        'Cache-Control': 'no-cache',
+        'Pragma': 'no-cache',
+    }
+
+    today = date.today()
+    todaystr = today.strftime('%Y-%m-%d')
+
+    logging.basicConfig(level=logging.INFO)
+    session = requests.Session()
+    retries = Retry(
+        total=4,
+        backoff_factor=1,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=['GET'],
+    )
+    session.mount('https://', HTTPAdapter(max_retries=retries))
+
+    records = fetch_agsi_records(session, headers=headers, api_from=API_FROM, to_date=todaystr)
+    dfold_raw = pd.read_csv('./data/gas-storage-2017-2021.tsv', sep='\t')
+    result = prepare_storage_outputs(records, dfold_raw=dfold_raw, today=today, api_from=API_FROM)
+
     os.makedirs('data', exist_ok=True)
     for frame, path, sep, index in [
-        (df, './data/gas-storage-current.tsv', '\t', True),
-        (dashboard, f'./data/{todaystr}-gasspeicher.csv', ',', False),
+        (result['df'], './data/gas-storage-current.tsv', '\t', True),
+        (result['dashboard'], f'./data/{todaystr}-gasspeicher.csv', ',', False),
     ]:
         frame.to_csv(path + '.tmp', sep=sep, index=index, encoding='utf-8')
         os.replace(path + '.tmp', path)
 
-    # run function
-    update_chart(id='cc9eff02ba0867d71af4fbc25304797b',
-                 data=df, title=title, notes=notes_chart)
-    update_chart(id='0fc405116af43382d715e046012ac4df',
-                 data=dftrend, title=chart_title, notes=notes_chart_trend)
+    update_chart(
+        id='cc9eff02ba0867d71af4fbc25304797b',
+        data=result['df'],
+        title=result['title'],
+        notes=result['notes_chart'],
+    )
+    update_chart(
+        id='0fc405116af43382d715e046012ac4df',
+        data=result['dftrend'],
+        title=result['chart_title'],
+        notes=result['notes_chart_trend'],
+    )

@@ -853,33 +853,17 @@ if __name__ == '__main__':
             }
         )
 
-        # update Datawrapper chart
+        # update Datawrapper chart (including year-dependent line style & annotations)
         dfnew.reset_index(inplace=True)
 
-        dw_chart = dw.add_data(
+        sync_datawrapper_year_chart(
+            dw=dw,
             chart_id=dw_id,
-            data=dfnew
-        )
-
-        dw.update_chart(
-            chart_id=dw_id,
-            title=title
-        )
-
-        date = {
-            'annotate': {
-                'notes': f' {notes_chart_new}'
-            }
-        }
-
-        dw.update_metadata(
-            chart_id=dw_id,
-            metadata=date
-        )
-
-        dw.publish_chart(
-            chart_id=dw_id,
-            display=False
+            data=dfnew,
+            title=title,
+            notes=f' {notes_chart_new}',
+            year=year,
+            series_color='#ce4631',
         )
 
     except:
