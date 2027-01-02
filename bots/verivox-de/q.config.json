@@ -241,6 +241,18 @@
                 "notes": "",
                 "data": []
             }
+        },
+        {
+            "environments": [
+                {
+                    "name": "production",
+                    "id": "9f8267c303898ae5bcb59486c5ae1068"
+                }
+            ],
+            "item": {
+                "notes": "",
+                "data": []
+            }
         }
     ]
 }

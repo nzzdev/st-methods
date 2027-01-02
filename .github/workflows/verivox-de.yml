@@ -61,6 +61,7 @@ jobs:
           timeout 300 python -u verivox-daily-new.py
           timeout 300 python -u imports-countries.py
           timeout 800 python -u smard-sources.py
+          timeout 300 python -u smard-monthly.py
           # execute smard-sources.py after imports-countries.py
           timeout 300 python -u eex-futures.py
           timeout 300 python -u verivox-daily-diff.py
